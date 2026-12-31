@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 290" width="920" height="290">
+  <defs>
+    <linearGradient id="svBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#120c05"/>
+      <stop offset="55%" stop-color="#1a1208"/>
+      <stop offset="100%" stop-color="#1c0808"/>
+    </linearGradient>
+    <linearGradient id="warnGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ef4444"/>
+    </linearGradient>
+    <filter id="amberGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="svGrid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#f59e0b" stroke-width="0.4" opacity="0.16"/>
+    </pattern>
+  </defs>
+
+  <rect width="920" height="290" rx="16" fill="url(#svBg)"/>
+  <rect width="920" height="290" rx="16" fill="url(#svGrid)"/>
+
+  <!-- Header -->
+  <g transform="translate(40, 36)">
+    <rect x="0" y="0" width="236" height="24" rx="4" fill="#78350f" fill-opacity="0.45" stroke="#f59e0b" stroke-width="1"/>
+    <circle cx="14" cy="12" r="4" fill="#ef4444">
+      <animate attributeName="opacity" values="1;0.15;1" dur="0.9s" repeatCount="indefinite"/>
+    </circle>
+    <text x="26" y="16" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="#fde68a">PROTOTYPE · EDUCATIONAL FIRMWARE</text>
+
+    <text x="0" y="76" font-family="system-ui,-apple-system,sans-serif" font-size="46" font-weight="800" fill="#fffbeb">
+      Safe<tspan fill="url(#warnGrad)">Vel</tspan>
+    </text>
+    <text x="0" y="106" font-family="ui-monospace,Menlo,monospace" font-size="13" fill="#fcd34d">ESP32 Accident-Detection &amp; Telemetry Node</text>
+    <text x="0" y="128" font-family="ui-monospace,Menlo,monospace" font-size="11.5" fill="#a8a29e">MPU6050 (I2C) · NEO-6M GPS · SIM800L GSM · microSD · ESP32-CAM</text>
+  </g>
+
+  <!-- Right radar pulse -->
+  <g transform="translate(790, 92)">
+    <circle r="54" fill="none" stroke="#f59e0b" stroke-width="1" opacity="0.35"/>
+    <circle r="34" fill="none" stroke="#f59e0b" stroke-width="1" opacity="0.5"/>
+    <circle r="10" fill="#ef4444" filter="url(#amberGlow)"/>
+    <circle r="10" fill="none" stroke="#ef4444" stroke-width="2">
+      <animate attributeName="r" values="10;56" dur="2.2s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.9;0" dur="2.2s" repeatCount="indefinite"/>
+    </circle>
+    <line x1="0" y1="0" x2="0" y2="-54" stroke="#fbbf24" stroke-width="2" opacity="0.85">
+      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="3.5s" repeatCount="indefinite"/>
+    </line>
+    <text x="0" y="74" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" fill="#fde68a">G-FORCE WATCH</text>
+  </g>
+
+  <!-- Animated G-Force Telemetry Waveform Strip -->
+  <g transform="translate(40, 196)">
+    <rect width="840" height="66" rx="10" fill="#0c0a09" stroke="#44403c" stroke-width="1.2"/>
+    <!-- Threshold dashed lines -->
+    <line x1="16" y1="22" x2="824" y2="22" stroke="#ef4444" stroke-width="0.9" stroke-dasharray="5 5" opacity="0.6"/>
+    <text x="20" y="17" font-family="ui-monospace,Menlo,monospace" font-size="9" fill="#f87171">HIGH SEVERITY: 5.5g</text>
+    <line x1="16" y1="36" x2="824" y2="36" stroke="#f59e0b" stroke-width="0.9" stroke-dasharray="5 5" opacity="0.6"/>
+    <text x="722" y="33" font-family="ui-monospace,Menlo,monospace" font-size="9" fill="#fbbf24">IMPACT: 3.0g</text>
+
+    <!-- Waveform Path -->
+    <path d="M16,48 L120,48 L140,45 L160,50 L230,48 L260,48 L275,40 L286,52 L298,12 L310,56 L322,30 L334,48 L430,48 L450,44 L470,50 L580,48 L600,48 L612,35 L622,52 L632,16 L644,54 L656,36 L668,48 L824,48"
+          fill="none" stroke="url(#warnGrad)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"
+          stroke-dasharray="950" stroke-dashoffset="950" filter="url(#amberGlow)">
+      <animate attributeName="stroke-dashoffset" values="950;0" dur="3.6s" repeatCount="indefinite"/>
+    </path>
+  </g>
+</svg>
