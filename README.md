@@ -1,97 +1,149 @@
-# SafeVel — ESP32 accident-detection prototype firmware
+<p align="center">
+  <img src="./assets/telemetry-banner.svg" alt="SafeVel ESP32 Accident-Detection Telemetry Firmware" width="100%" />
+</p>
 
-SafeVel is a **prototype and educational project**, not a certified safety device, crash detector, emergency dispatch system, or substitute for human judgment. It reads an MPU6050, logs events to microSD, obtains NEO-6M GPS coordinates, can sound a buzzer, and can send an explicitly labeled SMS **only to configured trusted contacts**. It never contacts emergency services automatically.
+<p align="center">
+  <img src="https://img.shields.io/badge/MCU-ESP32_DevKit-b45309?style=flat-square&logo=espressif&logoColor=white" alt="ESP32" />
+  <img src="https://img.shields.io/badge/Build-PlatformIO-f97316?style=flat-square&logo=platformio&logoColor=white" alt="PlatformIO" />
+  <img src="https://img.shields.io/badge/Language-C%2B%2B_%2F_Arduino-0ea5e9?style=flat-square" alt="C++" />
+  <img src="https://img.shields.io/badge/Status-Educational_Prototype-dc2626?style=flat-square" alt="Prototype" />
+  <img src="https://img.shields.io/badge/License-MIT-22c55e?style=flat-square" alt="MIT" />
+</p>
 
-## What is included
+> **Safety Notice:** SafeVel is strictly an **educational prototype**, **not** a certified automotive safety device, crash detector, or emergency dispatch system. It **never** contacts police, ambulances, or emergency services automatically. Outbound alerts are **disabled by default** (`SMS_ENABLED = false`, `CAMERA_HTTP_ENABLED = false`) and may only be sent to consenting trusted contacts, prefixed with `SAFEVEL TEST/PROTOTYPE ALERT`.
 
-- ESP32/Arduino firmware with modular IMU, GPS, detection, SD logging, SMS, and camera-bridge code.
-- A separate AI Thinker ESP32-CAM sketch for optional network-based JPEG capture.
-- Wiring, power, setup, and safety notes; deterministic C++ detection tests and a manual hardware test plan.
+---
 
-## Architecture
+## Hardware & Bus Architecture
 
+```mermaid
+flowchart LR
+    subgraph SENSORS["Inputs & Sensors"]
+        IMU["<b>MPU6050</b><br/>3-axis Accel + Gyro<br/>Addr: 0x68"]
+        GPS["<b>NEO-6M GPS</b><br/>9600 baud UART"]
+        BTN["<b>SOS Button</b><br/>10k pull-down<br/>(GPIO34 input-only)"]
+    end
+
+    subgraph MCU["Main Controller — ESP32 DevKit (src/main.cpp)"]
+        DET["detection_engine.h<br/>Threshold Heuristic"]
+        LOG["sd_logger.h<br/>CSV Formatter"]
+        SMS["sms_alert.h<br/>Cooldown + Trusted List"]
+        CAMB["camera_bridge.h<br/>Optional HTTP Trigger"]
+    end
+
+    subgraph OUTPUTS["Storage & Alert Peripherals"]
+        SD["<b>microSD Module</b><br/>/safevel_events.csv"]
+        BUZ["<b>Active Buzzer</b><br/>Transistor driver"]
+        GSM["<b>SIM800L GSM</b><br/>Separate 3.7–4.2V / 2A"]
+        ECAM["<b>AI Thinker ESP32-CAM</b><br/>Own SD_MMC card<br/>GET /capture"]
+    end
+
+    IMU -->|"I2C (GPIO21/22)"| DET
+    GPS -->|"UART2 (GPIO16/17)"| LOG
+    BTN -->|"Digital (GPIO34)"| DET
+    DET --> LOG & SMS & BUZ
+    DET -.->|"If CAMERA_HTTP_ENABLED"| CAMB
+    LOG -->|"SPI (CS:5 SCK:18 MISO:19 MOSI:23)"| SD
+    SMS -->|"UART (GPIO26/27)"| GSM
+    CAMB -.->|"Wi-Fi HTTP (optional)"| ECAM
 ```
-MPU6050 ─I2C─> main ESP32 <─UART─ NEO-6M
-                  ├─UART─ SIM800L ──SMS──> trusted contacts only
-                  ├─SPI── microSD (CSV event log)
-                  ├────── buzzer / SOS button
-                  └─Wi-Fi HTTP (optional)──> separate ESP32-CAM ──> its own SD JPEGs
+
+---
+
+## Detection & Alert State Flow
+
+```mermaid
+stateDiagram-v2
+    [*] --> Monitoring
+    Monitoring --> ImpactCheck : Sample MPU6050 & SOS GPIO34
+    ImpactCheck --> Monitoring : Below thresholds
+    ImpactCheck --> HighAlert : G >= 5.5 OR SOS pressed
+    ImpactCheck --> ModerateAlert : G >= 3.0 OR Gyro >= 280 dps
+    ModerateAlert --> CooldownCheck
+    HighAlert --> CooldownCheck
+    CooldownCheck --> LogEvent : Always write /safevel_events.csv
+    LogEvent --> SoundBuzzer
+    SoundBuzzer --> CameraTrigger : Only if CAMERA_HTTP_ENABLED=true
+    CameraTrigger --> SendSMS : Only if SMS_ENABLED=true & >=60s cooldown
+    SendSMS --> Monitoring
 ```
 
-The main controller's defaults are deliberately safe: `SMS_ENABLED` and `CAMERA_HTTP_ENABLED` are both `false`, and trusted-contact slots are empty.
+### Default Thresholds (`src/config.h`)
 
-## Hardware
+| Constant | Default | Purpose |
+| :--- | :--- | :--- |
+| `IMPACT_G_THRESHOLD` | `3.0f` | Baseline impact trigger (g-force) |
+| `HIGH_SEVERITY_G_THRESHOLD` | `5.5f` | Elevated severity classification |
+| `GYRO_THRESHOLD_DPS` | `280.0f` | Rotational spike trigger (°/s) |
+| `ALERT_COOLDOWN_MS` | `60000UL` | Minimum 60 s gap between alerts |
+| `GPS_FIX_STALE_MS` | `15000UL` | Marks GPS coordinates stale after 15 s |
+| `SMS_ENABLED` | `false` | Safe default — no outbound GSM traffic |
+| `CAMERA_HTTP_ENABLED` | `false` | Safe default — no Wi-Fi capture calls |
 
-1. ESP32 DevKit (main controller)
-2. MPU6050 breakout
-3. NEO-6M GPS
-4. SIM800L plus antenna, activated SIM, and a separate 3.7–4.2V / 2A-capable supply
-5. 3.3V-compatible microSD SPI adapter and card
-6. SOS button, resistor, and transistor-driven active buzzer
-7. Optional: AI Thinker ESP32-CAM plus its own microSD card
+---
 
-Read [WIRING.md](docs/WIRING.md) before powering the setup. The SIM800L supply requirement is non-negotiable: an ESP32 regulator/USB lead will commonly brown out under GSM transmit bursts.
+## Pinout Reference (Main ESP32 DevKit)
 
-## Build and flash the main ESP32
+| Peripheral | ESP32 Pins | Electrical Requirement |
+| :--- | :--- | :--- |
+| **MPU6050** | `GPIO21` SDA · `GPIO22` SCL · `3.3V` · `GND` | 3.3V-safe breakout (`0x68`) |
+| **NEO-6M GPS** | `GPIO16` RX ← TX · `GPIO17` TX → RX · `GND` | 9600 baud; verify module supply rating |
+| **SIM800L GSM** | `GPIO26` RX ← TX · `GPIO27` TX → RX · common `GND` | **Dedicated 3.7–4.2V / 2A supply** + 470–1000µF cap + level shifter |
+| **microSD (SPI)** | `CS 5` · `SCK 18` · `MISO 19` · `MOSI 23` · `3.3V` | 3.3V-compatible SPI adapter |
+| **SOS Button** | `GPIO34` → `3.3V`, `10kΩ` → `GND` | Input-only pin (no internal pull resistor) |
+| **Active Buzzer** | `GPIO25` → transistor driver → `GND` | Never drive high-current buzzers directly |
 
-This repository uses PlatformIO. Install [PlatformIO](https://platformio.org/install), connect the ESP32, then from this folder run:
+> Read [`docs/WIRING.md`](docs/WIRING.md) **before** applying power. All boards must share a common ground.
 
+---
+
+## Build, Flash & Test
+
+### 1. PlatformIO (Primary Workflow)
 ```powershell
 pio run
 pio run -t upload
 pio device monitor -b 115200
 ```
+Library dependencies managed by `platformio.ini`: `adafruit/Adafruit MPU6050 @ ^2.2.6` and `mikalhart/TinyGPSPlus @ ^1.1.0`.
 
-Alternatively, Arduino IDE users can create a project from `src/main.cpp`, install **Adafruit MPU6050**, **Adafruit Unified Sensor**, and **TinyGPSPlus**, select an ESP32 Dev Module, and preserve the `src/` headers alongside the sketch. PlatformIO is the tested project layout.
+### 2. Optional ESP32-CAM Evidence Node
+Flash `camera_node/camera_node.ino` separately to an **AI Thinker ESP32-CAM** (uses `SD_MMC` 1-bit mode on its own card). Confirm `/health` and `/capture` over local Wi-Fi, then set `CAMERA_HTTP_ENABLED = true` and `CAMERA_CAPTURE_URL` in `src/config.h`.
 
-## Configure controlled SMS
-
-Edit `src/config.h` before flashing:
-
-```cpp
-constexpr bool SMS_ENABLED = true;
-constexpr const char* TRUSTED_CONTACTS[] = {"+919999999999", "", ""};
-```
-
-Only use numbers belonging to people who have agreed to receive the test alerts. Never add police, ambulance, or other emergency-service numbers. Each message is intentionally prefixed `SAFEVEL TEST/PROTOTYPE ALERT`. Leave the default `false` to disable all outbound SMS.
-
-## Optional ESP32-CAM evidence node
-
-Flash `camera_node/camera_node.ino` separately to an AI Thinker ESP32-CAM, set its Wi-Fi credentials, and confirm `/health` and `/capture` from a device on the same network. Then give the main ESP32 the same Wi-Fi credentials, set `CAMERA_HTTP_ENABLED = true`, and replace `CAMERA_CAPTURE_URL` with the camera node's fixed local address.
-
-This is a clearly defined Wi-Fi/HTTP integration—not direct camera wiring to the main ESP32. The camera stores JPEGs on its own card; the main controller logs only capture status. See [WIRING.md](docs/WIRING.md) for constraints.
-
-## Logging and thresholds
-
-The main SD card receives `/safevel_events.csv` rows containing time since boot, severity, impact/gyro values, location (if fresh), and camera status. The detection algorithm is an intentionally simple threshold heuristic. It does not infer injuries, confirm a collision, distinguish potholes reliably, or make an emergency call. Adjust thresholds only after safe, recorded bench testing.
-
-## Tests
-
-Run logic tests with a host C++ compiler:
-
+### 3. Host Logic Tests
 ```powershell
 powershell -ExecutionPolicy Bypass -File tests/run_host_tests.ps1
 ```
+Follow [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) for safe bench testing.
 
-Then follow the full [hardware test plan](docs/TEST_PLAN.md). Firmware source has been structured to compile with PlatformIO, but no physical hardware build, SIM delivery, GPS fix, camera board, or vehicle installation has been verified in this environment.
+---
 
-## Publish to GitHub
+## Firmware Modules
 
-```powershell
-git init
-git add .
-git commit -m "Initial SafeVel ESP32 prototype firmware"
-git branch -M main
-git remote add origin https://github.com/YOUR-ACCOUNT/safevel-firmware.git
-git push -u origin main
+```text
+├── platformio.ini             # esp32dev / Arduino build config
+├── camera_node/
+│   └── camera_node.ino        # Separate AI Thinker ESP32-CAM HTTP node
+├── src/
+│   ├── main.cpp               # Cooperative main loop
+│   ├── config.h               # Thresholds, safe defaults, contact slots
+│   ├── sensor_types.h         # Shared telemetry structs
+│   ├── imu_service.h          # MPU6050 I2C reader
+│   ├── gps_service.h          # TinyGPSPlus UART parser
+│   ├── detection_engine.h     # Deterministic threshold heuristic
+│   ├── sd_logger.h            # /safevel_events.csv writer
+│   ├── sms_alert.h            # SIM800L AT-command sender
+│   └── camera_bridge.h        # Optional HTTP GET /capture client
+├── tests/                     # Deterministic host C++ tests
+└── docs/                      # WIRING.md and TEST_PLAN.md
 ```
 
-Create the empty GitHub repository first and replace `YOUR-ACCOUNT`. Review `src/config.h` before publishing: phone numbers and Wi-Fi passwords should not be committed. For private settings, keep them in a local copy excluded by `.gitignore` and merge them into your upload configuration manually.
+---
 
-## Known limitations
+## Known Limitations
 
-- SMS delivery is best effort; the current implementation does not parse delivery reports or retry failures.
-- GPIO/power mappings are specific to the stated ESP32 DevKit and AI Thinker ESP32-CAM; different boards need review.
-- There is no cloud service, authentication, encryption, OTA update, medical assessment, or autonomous dispatch.
-- The SOS button sends on its rising edge; add debounce/hold-to-confirm behavior before any field deployment.
-
+- SMS sending is best-effort (no delivery-report parsing or retry queue).
+- Threshold logic cannot infer injuries, confirm collisions, or reliably filter potholes.
+- No cloud backend, TLS encryption, authentication, or OTA updates.
+- Never commit real Wi-Fi credentials or phone numbers in `src/config.h`.
+- Physical hardware verification, GSM delivery, and vehicle mounting have not been certified in this repository.
